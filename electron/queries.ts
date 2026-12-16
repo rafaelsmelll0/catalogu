@@ -23,6 +23,11 @@ export interface MediaRow {
   tags?: string[]
   cast?: string[]
   director?: string
+  countries?: string[]
+  companies?: string[]
+  budget?: number | null
+  revenue?: number | null
+  original_language?: string | null
 }
 
 export interface AddMediaInput {
@@ -64,11 +69,26 @@ export function getAllMedia(): MediaRow[] {
 
   return rows.map(row => ({
     ...row,
+    ...parseMeta(row),
     genres:   genres.get(row.id)    ?? [],
     tags:     tags.get(row.id)      ?? [],
     cast:     cast.get(row.id)      ?? [],
     director: directors.get(row.id)?.[0],
   }))
+}
+
+/** countries/companies ficam como JSON no banco; o renderer recebe arrays. */
+function parseMeta(row: MediaRow): Pick<MediaRow, 'countries' | 'companies'> {
+  const r = row as unknown as { countries?: string | null; companies?: string | null }
+  return { countries: parseJsonArray(r.countries), companies: parseJsonArray(r.companies) }
+}
+
+function parseJsonArray(v: string | null | undefined): string[] {
+  if (!v) return []
+  try {
+    const a = JSON.parse(v)
+    return Array.isArray(a) ? a.filter(x => typeof x === 'string') : []
+  } catch { return [] }
 }
 
 /** Mapa media_id -> nomes, para gêneros ou tags, em uma única query. */
@@ -120,6 +140,7 @@ export function getMediaById(id: number): MediaRow | null {
   if (!row) return null
   return {
     ...row,
+    ...parseMeta(row),
     genres:   getGenresForMedia(id),
     tags:     getTagsForMedia(id),
     cast:     getCastForMedia(id),
@@ -198,8 +219,13 @@ export function updateMedia(id: number, input: Partial<AddMediaInput>): boolean 
 
   db.transaction(() => {
     if (setClauses) {
+      const before = db.prepare('SELECT tmdb_id FROM media WHERE id = ?').get(id) as { tmdb_id: number | null } | undefined
       db.prepare(`UPDATE media SET ${setClauses} WHERE id = @id`)
         .run({ ...fields, id })
+      // Trocou o título do TMDB: os dados de produção precisam ser buscados de novo.
+      if ('tmdb_id' in fields && before && (before.tmdb_id ?? null) !== (fields.tmdb_id ?? null)) {
+        db.prepare('UPDATE media SET meta_checked = 0 WHERE id = ?').run(id)
+      }
     }
 
     if (genres !== undefined) setGenresForMedia(id, genres)

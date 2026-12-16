@@ -24,6 +24,7 @@ import type { AddMediaInput } from './queries.js'
 import { exportBackup, mergeBackup } from './backup.js'
 import { scanCollections, countPendingScan, getFranchises, getFranchiseForList, createListForFranchise } from './collections.js'
 import { addTmdbToWatchlist } from './tmdbImport.js'
+import { scanMediaMeta, countPendingMeta } from './mediaMeta.js'
 import { getPublicSettings, saveSettings, getActiveConfig, type SaveSettingsInput } from './aiSettings.js'
 import { listModels, AiError } from './aiClient.js'
 import {
@@ -46,11 +47,48 @@ if (process.env.CATALOGU_USER_DATA) app.setPath('userData', process.env.CATALOGU
 // Precisa rodar antes de app.whenReady() para o renderer poder carregar catimg://
 registerImageScheme()
 
+// Dados de produção (país/produtora/orçamento): varredura em segundo plano, uma por
+// vez. Pedidos que chegam durante uma rodada disparam outra no fim dela.
+let metaRun: Promise<unknown> | null = null
+let metaAgain = false
+let metaTimer: NodeJS.Timeout | null = null
+
+function scheduleMetaScan(delayMs = 1500) {
+  if (metaTimer) clearTimeout(metaTimer)
+  metaTimer = setTimeout(runMetaScan, delayMs)
+}
+
+function runMetaScan() {
+  metaTimer = null
+  if (metaRun) { metaAgain = true; return }
+  metaRun = scanMediaMeta(p => {
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.send('meta:progress', p)
+  })
+    .then(r => {
+      if (r.updated > 0) for (const w of BrowserWindow.getAllWindows()) w.webContents.send('media:metaUpdated')
+    })
+    .catch(err => log.warn('[meta] varredura falhou', err))
+    .finally(() => {
+      metaRun = null
+      if (metaAgain) { metaAgain = false; scheduleMetaScan(500) }
+    })
+}
+
+/** Após gravar no catálogo: agenda a busca dos dados de produção dos títulos novos. */
+function withMetaScan<A extends unknown[], R>(fn: (...a: A) => R): (...a: A) => R {
+  return (...a: A) => {
+    const r = fn(...a)
+    Promise.resolve(r).finally(() => scheduleMetaScan())
+    return r
+  }
+}
+
 function registerIpcHandlers() {
+  ipcMain.handle('meta:pending',      () => countPendingMeta())
   ipcMain.handle('media:getAll',      () => getAllMedia())
   ipcMain.handle('media:getById',     (_e, id: number) => getMediaById(id))
-  ipcMain.handle('media:add',         async (_e, input) => addMedia(await localizeMediaImages(input)))
-  ipcMain.handle('media:update',      async (_e, id: number, input: Partial<AddMediaInput>) => {
+  ipcMain.handle('media:add',         withMetaScan(async (_e, input) => addMedia(await localizeMediaImages(input))))
+  ipcMain.handle('media:update',      withMetaScan(async (_e: unknown, id: number, input: Partial<AddMediaInput>) => {
     // Capa/fundo trocados por URL também viram webp local; o arquivo antigo é apagado.
     const before    = getMediaById(id)
     const localized = await localizeMediaImages(input)
@@ -58,7 +96,7 @@ function registerIpcHandlers() {
     if (before && 'cover_path' in input && before.cover_path !== localized.cover_path) deleteLocalImage(before.cover_path)
     if (before && 'backdrop_path' in input && before.backdrop_path !== localized.backdrop_path) deleteLocalImage(before.backdrop_path)
     return true
-  })
+  }))
   ipcMain.handle('media:delete',      (_e, id: number) => {
     const images = deleteMedia(id)
     deleteLocalImage(images?.cover_path)
@@ -72,8 +110,8 @@ function registerIpcHandlers() {
   ipcMain.handle('tmdb:searchMulti',  (_e, query: string) => searchMulti(query))
   ipcMain.handle('media:moveToWatchlist', (_e, mediaId: number) => demoteToWatchlist(mediaId))
   // Cadastro direto de um título do TMDB com nota/opinião ("O que você assistiu?")
-  ipcMain.handle('catalog:addFromTmdb', (_e, tmdbId: number, tipo: 'filme' | 'serie', fields: WatchedFields) =>
-    aiCall(() => addSuggestionToCatalog(tmdbId, tipo, fields))())
+  ipcMain.handle('catalog:addFromTmdb', withMetaScan((_e: unknown, tmdbId: number, tipo: 'filme' | 'serie', fields: WatchedFields) =>
+    aiCall(() => addSuggestionToCatalog(tmdbId, tipo, fields))()))
   ipcMain.handle('tmdb:searchMovies', (_e, query: string) => searchMovies(query))
   ipcMain.handle('tmdb:searchSeries', (_e, query: string) => searchSeries(query))
   ipcMain.handle('tmdb:movieDetails', (_e, id: number)    => getMovieDetails(id))
@@ -142,8 +180,8 @@ function registerIpcHandlers() {
   ipcMain.handle('lists:applySweep', (_e, input: Parameters<typeof applySweep>[0]) => aiCall(() => applySweep(input))())
   ipcMain.handle('lists:resetSweep', () => resetSweepDismissed())
   ipcMain.handle('ai:createList',    (_e, p: Parameters<typeof createListFromProposal>[0]) => aiCall(() => createListFromProposal(p))())
-  ipcMain.handle('ai:addToCatalog', (_e, tmdbId: number, tipo: 'filme' | 'serie', fields: WatchedFields) =>
-    aiCall(() => addSuggestionToCatalog(tmdbId, tipo, fields))())
+  ipcMain.handle('ai:addToCatalog', withMetaScan((_e: unknown, tmdbId: number, tipo: 'filme' | 'serie', fields: WatchedFields) =>
+    aiCall(() => addSuggestionToCatalog(tmdbId, tipo, fields))()))
 
   // Watchlist
   ipcMain.handle('watchlist:getAll', () => getAllWatchlist())
@@ -162,9 +200,9 @@ function registerIpcHandlers() {
     return true
   })
   ipcMain.handle('watchlist:count',  ()               => getWatchlistCount())
-  ipcMain.handle('watchlist:promote', async (_e, watchlistId: number, media: AddMediaInput) =>
+  ipcMain.handle('watchlist:promote', withMetaScan(async (_e: unknown, watchlistId: number, media: AddMediaInput) =>
     promoteToMedia(watchlistId, await localizeMediaImages(media))
-  )
+  ))
 
   // Verificações de duplicata
   ipcMain.handle('media:findDuplicate',     (_e, tmdbId: number | null, title: string, releaseYear?: string, tipo?: 'filme' | 'serie') =>
@@ -244,7 +282,7 @@ function registerIpcHandlers() {
     return autoUpdater.checkForUpdates().catch(err => log.error('Falha ao checar atualizações:', err))
   })
 
-  ipcMain.handle('backup:importV3', async (_e, dbPath: string, mode: 'merge' | 'replace') => {
+  ipcMain.handle('backup:importV3', withMetaScan(async (_e: unknown, dbPath: string, mode: 'merge' | 'replace') => {
     const dbDest = path.join(app.getPath('userData'), 'catalogu.db')
     try {
       if (mode === 'replace') {
@@ -270,7 +308,7 @@ function registerIpcHandlers() {
       log.error('Erro ao importar backup:', err)
       return { success: false, error: String(err) }
     }
-  })
+  }))
 }
 
 /** Lança erro se o arquivo não for um banco do Catalogu (evita substituir o catálogo por outro .db qualquer). */
@@ -383,6 +421,7 @@ app.whenReady().then(() => {
   registerIpcHandlers()
   const win = createWindow()
   setupAutoUpdater(win)
+  scheduleMetaScan(5000)
 })
 
 app.on('window-all-closed', () => {

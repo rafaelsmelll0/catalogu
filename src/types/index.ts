@@ -25,6 +25,12 @@ export interface Media {
   director?: string
   isProximo?:   boolean
   watchlistId?: number
+  /** Dados de produção do TMDB (preenchidos em segundo plano). */
+  countries?:   string[]
+  companies?:   string[]
+  budget?:      number | null
+  revenue?:     number | null
+  original_language?: string | null
 }
 
 export interface Genre {

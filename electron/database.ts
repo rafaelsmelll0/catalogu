@@ -216,6 +216,20 @@ function initSchema(db: Database.Database) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN collection_checked INTEGER NOT NULL DEFAULT 0`)
     }
   }
+
+  // Dados de produção vindos do TMDB (para filtrar por país, produtora e orçamento).
+  // countries/companies são JSON (códigos ISO / nomes). meta_checked marca quem já
+  // foi consultado; budget/revenue em dólares (0/NULL = sem informação).
+  if (!hasColumn(db, 'media', 'meta_checked')) {
+    db.exec(`
+      ALTER TABLE media ADD COLUMN countries TEXT;
+      ALTER TABLE media ADD COLUMN companies TEXT;
+      ALTER TABLE media ADD COLUMN budget INTEGER;
+      ALTER TABLE media ADD COLUMN revenue INTEGER;
+      ALTER TABLE media ADD COLUMN original_language TEXT;
+      ALTER TABLE media ADD COLUMN meta_checked INTEGER NOT NULL DEFAULT 0;
+    `)
+  }
 }
 
 function hasColumn(db: Database.Database, table: string, column: string): boolean {

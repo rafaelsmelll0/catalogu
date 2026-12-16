@@ -8,9 +8,23 @@ interface Props {
   onChange:   (genres: string[]) => void
   label?:     string
   fullWidth?: boolean
+  /** Textos para reaproveitar o componente em outros filtros (país, produtora...). */
+  placeholder?:       string
+  pluralNoun?:        string
+  searchPlaceholder?: string
+  emptyText?:         string
+  /** Rótulo exibido para cada valor (ex.: código do país → nome). */
+  getLabel?:          (value: string) => string
+  /** Texto à direita de cada opção (ex.: quantidade de títulos). */
+  getHint?:           (value: string) => string
+  height?:            string
 }
 
-export function GenreMultiSelect({ allGenres, selected, onChange, label, fullWidth }: Props) {
+export function GenreMultiSelect({
+  allGenres, selected, onChange, label, fullWidth,
+  placeholder = 'Todos os gêneros', pluralNoun = 'gêneros', searchPlaceholder = 'Buscar gênero...',
+  emptyText = 'Nenhum gênero encontrado', getLabel = v => v, getHint, height = '52px',
+}: Props) {
   const [open, setOpen]     = useState(false)
   const [search, setSearch] = useState('')
   const ref = useRef<HTMLDivElement>(null)
@@ -38,15 +52,14 @@ export function GenreMultiSelect({ allGenres, selected, onChange, label, fullWid
     setSearch('')
   }
 
-  const filtered = allGenres.filter(g =>
-    g.toLowerCase().includes(search.toLowerCase())
-  )
+  const q = search.toLowerCase()
+  const filtered = allGenres.filter(g => getLabel(g).toLowerCase().includes(q))
 
   const hasSelection = selected.length > 0
   const displayText  =
-    selected.length === 0 ? 'Todos os gêneros' :
-    selected.length === 1 ? selected[0] :
-                            `${selected.length} gêneros selecionados`
+    selected.length === 0 ? placeholder :
+    selected.length === 1 ? getLabel(selected[0]) :
+                            `${selected.length} ${pluralNoun} selecionados`
 
   return (
     <div ref={ref} style={{
@@ -81,7 +94,7 @@ export function GenreMultiSelect({ allGenres, selected, onChange, label, fullWid
           fontWeight:    theme.fontWeights.medium,
           fontFamily:    theme.fonts.sans,
           padding:       `0 ${theme.spacing.md}`,
-          height:        '52px',
+          height,
           cursor:        'pointer',
           display:       'flex',
           alignItems:    'center',
@@ -139,7 +152,7 @@ export function GenreMultiSelect({ allGenres, selected, onChange, label, fullWid
           <div style={{ padding: theme.spacing.sm, borderBottom: `1px solid ${theme.colors.surface}` }}>
             <input
               autoFocus
-              placeholder="Buscar gênero..."
+              placeholder={searchPlaceholder}
               value={search}
               onChange={e => setSearch(e.target.value)}
               style={{
@@ -164,7 +177,7 @@ export function GenreMultiSelect({ allGenres, selected, onChange, label, fullWid
                 fontSize: theme.fontSizes.ui,
                 textAlign: 'center',
               }}>
-                Nenhum gênero encontrado
+                {emptyText}
               </div>
             ) : filtered.map(genre => {
               const isSelected = selected.includes(genre)
@@ -199,8 +212,13 @@ export function GenreMultiSelect({ allGenres, selected, onChange, label, fullWid
                     fontWeight: isSelected ? theme.fontWeights.bold : theme.fontWeights.regular,
                     flex: 1,
                   }}>
-                    {genre}
+                    {getLabel(genre)}
                   </span>
+                  {getHint && (
+                    <span style={{ fontSize: theme.fontSizes.tiny, color: theme.colors.textMuted }}>
+                      {getHint(genre)}
+                    </span>
+                  )}
                 </div>
               )
             })}

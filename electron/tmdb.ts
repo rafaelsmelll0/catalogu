@@ -34,6 +34,12 @@ export interface TmdbDetails {
   number_of_episodes?: number
   vote_average?:       number
   belongs_to_collection?: { id: number; name: string; poster_path: string | null } | null
+  production_companies?: { id: number; name: string; origin_country?: string }[]
+  production_countries?: { iso_3166_1: string; name: string }[]
+  origin_country?:       string[]
+  budget?:               number
+  revenue?:              number
+  original_language?:    string
 }
 
 async function fetchJson<T>(url: string): Promise<T> {

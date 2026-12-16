@@ -6,6 +6,7 @@ import { EditMediaModal } from './EditMediaModal.tsx'
 import { formatDateBR } from '../lib/date.ts'
 import { Modal, Button, Badge } from './ui/index.ts'
 import { TitleListsRow } from './TitleListsRow.tsx'
+import { countryName, formatUSD } from '../lib/production.ts'
 
 interface Props {
   media:   Media
@@ -224,6 +225,27 @@ export function DetailsModal({ media, onClose, listContext }: Props) {
                 gap: theme.spacing.xs, marginBottom: theme.spacing.md,
               }}>
                 {media.genres.map(g => <Badge key={g} variant="muted">{g}</Badge>)}
+              </div>
+            )}
+
+            {/* Produção: países · produtoras · orçamento/bilheteria */}
+            {((media.countries?.length ?? 0) > 0 || (media.companies?.length ?? 0) > 0 || !!media.budget) && (
+              <div style={{
+                display: 'flex', gap: theme.spacing.sm, flexWrap: 'wrap', alignItems: 'center',
+                color: theme.colors.textMuted, fontSize: theme.fontSizes.small,
+                marginBottom: theme.spacing.md,
+              }}>
+                {[
+                  media.countries?.length ? media.countries.map(countryName).join(', ') : '',
+                  media.companies?.length ? media.companies.slice(0, 3).join(', ') : '',
+                  media.budget ? `Orçamento ${formatUSD(media.budget)}` : '',
+                  media.revenue ? `Bilheteria ${formatUSD(media.revenue)}` : '',
+                ].filter(Boolean).map((t, i) => (
+                  <span key={i} style={{ display: 'flex', gap: theme.spacing.sm }}>
+                    {i > 0 && <span style={{ opacity: 0.3 }}>·</span>}
+                    <span>{t}</span>
+                  </span>
+                ))}
               </div>
             )}
 
